@@ -49,6 +49,48 @@ body.dragging { cursor: grabbing; }
   z-index: 70;
   pointer-events: none;
   opacity: 0.7;
+  transition: opacity 0.6s ease;
+}
+.hud.is-hidden { opacity: 0; }
+
+/* Story mode's way back to the home page. Takes the .hud's corner, with
+   a dark backing so it stays readable over whatever photo is behind it. */
+.return-btn {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 70;
+  padding: 14px 20px 13px;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  background: rgba(10, 10, 10, 0.82);
+  border: 1px solid rgba(232, 228, 220, 0.45);
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.6s ease, visibility 0.6s, background 0.2s ease, border-color 0.2s ease;
+}
+.return-btn.is-visible { opacity: 1; visibility: visible; }
+.return-btn:hover,
+.return-btn:focus-visible {
+  background: rgba(38, 36, 33, 0.94);
+  border-color: var(--ink);
+  outline: none;
+}
+.return-btn__main,
+.return-btn__hint { display: block; }
+.return-btn__main {
+  font-size: 16px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.return-btn__hint {
+  margin-top: 6px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: #c4beb3;
 }
 
 /* The Lucidity Terminal — fixed overlay. Photos pan behind the text

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <title>The Lucidity Terminal</title>
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=56" />
 
   <!--
     Neue Television is the intended display face. It's commercial, so
@@ -48,9 +48,13 @@
                font-family:'Anton',sans-serif;font-size:132px;">A</span>
 
   <div class="hud">drag to look around</div>
+  <button class="return-btn" type="button">
+    <span class="return-btn__main">&larr; Return to terminal</span>
+    <span class="return-btn__hint">press esc or click the original photo</span>
+  </button>
 
-  <!-- ?v= query param: bump whenever js/main.js or js/postfx.js change so
+  <!-- ?v= query param: bump whenever the CSS or JS files change so
        browsers (and GitHub Pages' CDN) refetch instead of running stale code. -->
-  <script type="module" src="js/main.js?v=52"></script>
+  <script type="module" src="js/main.js?v=56"></script>
 </body>
 </html>

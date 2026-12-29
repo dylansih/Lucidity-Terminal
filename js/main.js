@@ -433,9 +433,9 @@ function makePanel(yawDeg, y, w, h, url) {
   return mesh;
 }
 
-/* Per-cover caption text. Shown on hover as a marquee scrolling
-   right→left along the bottom of the cover, behind a soft dark
-   tint that makes the light type readable over the photo. Only the
+/* Per-cover caption text. Shown on hover as a static, left-aligned block
+   along the bottom of the cover, over a soft dark tint that makes
+   the light type readable on top of the photo. Only the
    six covers with finished stories have captions; the rest stay
    uncaptioned until their content is written. */
 const COVER_CAPTIONS = {
@@ -447,81 +447,73 @@ const COVER_CAPTIONS = {
   5: "Stanford. The next big chapter of my life that I’m currently still living. Coming here has made me feel like I’ve lived under a rock my whole life.",
 };
 
-/* Texel density for caption canvases. Higher = sharper text but
-   bigger canvases. 4 px/world-unit gives noticeably crisper type
-   than the natural 1:1 mapping while keeping each canvas under a
-   couple of MB. */
-const CAPTION_TEXEL_PER_UNIT = 4;
-const CAPTION_STRIP_H        = 36;          // world-unit height of the marquee strip
-const CAPTION_FONT_PX        = 22 * 2;       // body font, DPR=2
+/* Caption typesetting, in world units (a home cover is 315 × 259).
+   Lines run the full width of the cover, inside CAPTION_PAD_X margins.
+   The block is anchored to the bottom of the cover: the last line sits
+   at the same height on every cover, and longer copy grows upward. */
+const CAPTION_TEXEL_PER_UNIT = 4;            // canvas px per world unit (sharpness)
+const CAPTION_FONT           = 13;
+const CAPTION_LINE_H         = 17;
+const CAPTION_PAD_X          = 14;           // gap from the cover's left/right edges
+const CAPTION_PAD_BOTTOM     = 12;           // gap from the cover's bottom edge
 
-/* Render the caption text onto a long canvas + return a tiling
-   CanvasTexture set up so that animating texture.offset.x scrolls
-   the marquee right→left at a natural reading speed.
-
-   The canvas is sized to: text width + one strip-width of trailing
-   gap. With RepeatWrapping on, as offset.x advances from 0 → 1 the
-   visible portion sweeps once across the canvas; because the trailing
-   gap is exactly one strip wide, the moment the END of the text
-   reaches the LEFT edge of the strip, the BEGINNING of the text is
-   just entering at the RIGHT edge. That makes the seam invisible. */
-function buildCaptionTexture(text, stripW_world, stripH_world) {
-  const fontPx   = CAPTION_FONT_PX;
-  const heightPx = Math.round(stripH_world * CAPTION_TEXEL_PER_UNIT);
-  const stripPx  = Math.round(stripW_world * CAPTION_TEXEL_PER_UNIT);
-
-  // Measure text first (need a probe; the real canvas is sized once
-  // we know how wide the text is).
-  const probe = document.createElement('canvas').getContext('2d');
-  probe.font = `${fontPx}px "Times New Roman", Georgia, serif`;
-  const textWidthPx = Math.ceil(probe.measureText(text).width);
-
-  // canvasWidthPx = text + one strip-width of trailing gap, so the
-  // tail of the text and the head of the (wrapped) next copy are
-  // exactly strip-width apart → no visible seam between repetitions.
-  const canvasWidthPx = textWidthPx + stripPx;
-
-  const canvas = document.createElement('canvas');
-  canvas.width  = canvasWidthPx;
-  canvas.height = heightPx;
-  const ctx = canvas.getContext('2d');
-  ctx.font = `${fontPx}px "Times New Roman", Georgia, serif`;
-  ctx.fillStyle    = '#e8e4dc';                // matches main intro text colour
-  ctx.textBaseline = 'middle';
-  ctx.textAlign    = 'left';
-  ctx.fillText(text, 0, heightPx / 2);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS      = THREE.RepeatWrapping;
-  tex.wrapT      = THREE.ClampToEdgeWrapping;
-  tex.minFilter  = THREE.LinearFilter;
-  tex.magFilter  = THREE.LinearFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = MAX_ANISO;
-
-  // The strip displays `stripPx / canvasWidthPx` of the canvas at a
-  // time. Setting repeat.x to that fraction maps 1 plane-u → that
-  // fraction of canvas-u, which means offset.x advancing by 1 sweeps
-  // the visible window across the full canvas exactly once.
-  tex.repeat.set(stripPx / canvasWidthPx, 1);
-
-  return tex;
+/* Greedy word-wrap: split `text` into lines no wider than maxW. */
+function wrapWords(ctx, text, maxW) {
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
-/* Attach a darkening overlay + a scrolling-text strip to a cover
-   panel as children. When the user hovers the cover, the tick loop
-   fades both in (overlay → semi-transparent black, strip → opaque)
-   and animates the strip's texture offset to scroll the marquee.
+/* Typeset a caption onto a canvas as wide as the cover.
+   Returns the texture + its world-unit height. */
+function buildCaptionTexture(text, coverW) {
+  const S    = CAPTION_TEXEL_PER_UNIT;
+  const font = `${CAPTION_FONT * S}px "Times New Roman", Georgia, serif`;
+
+  const canvas = document.createElement('canvas');
+  const ctx    = canvas.getContext('2d');
+  ctx.font = font;
+  const lines  = wrapWords(ctx, text, (coverW - 2 * CAPTION_PAD_X) * S);
+  const height = lines.length * CAPTION_LINE_H + CAPTION_PAD_BOTTOM;
+
+  // Resizing a canvas resets its context, so set the font again.
+  canvas.width  = Math.round(coverW * S);
+  canvas.height = Math.round(height * S);
+  ctx.font         = font;
+  ctx.fillStyle    = '#e8e4dc';                // matches main intro text colour
+  ctx.textAlign    = 'left';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => {
+    ctx.fillText(line, CAPTION_PAD_X * S, (i + 0.5) * CAPTION_LINE_H * S);
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = MAX_ANISO;
+  return { tex, height };
+}
+
+/* Attach a darkening overlay + a caption to a cover panel as children.
+   When the user hovers the cover, the tick loop fades both in
+   (overlay → semi-transparent black, caption → opaque).
 
    Implemented as children of the cover so they automatically follow
-   the cover's scale (HOVER_SCALE during hover, STORY_TO_HOME_SCALE
-   during story enter) and position (story-mode lerp toward
-   storyPosition) without any extra sync code in the tick loop.
+   the cover's scale and position without any extra sync code.
 
-   Render order: cover (0), overlay (1), strip (2). All three are
+   Render order: cover (0), overlay (1), caption (2). All three are
    transparent with depthWrite off, so order is governed by
    renderOrder, not depth — guarantees overlay paints on top of cover
-   and strip paints on top of overlay regardless of camera angle. */
+   and caption paints on top of overlay regardless of camera angle. */
 function attachCaption(panel, w, h, text) {
   const r = Math.min(w, h) * 0.05;
 
@@ -539,29 +531,20 @@ function attachCaption(panel, w, h, text) {
   panel.add(overlay);
   panel.userData.darkOverlay = overlay;
 
-  // ---- Text marquee strip at the bottom of the cover ----
-  const stripH = CAPTION_STRIP_H;
-  const tex = buildCaptionTexture(text, w, stripH);
-  const stripR = Math.min(w, stripH) * 0.05;
-  const stripMat = new THREE.MeshBasicMaterial({
-    color:       0xffffff,
+  // ---- Caption block, flush with the bottom of the cover ----
+  const { tex, height } = buildCaptionTexture(text, w);
+  const captionMat = new THREE.MeshBasicMaterial({
     side:        THREE.DoubleSide,
     map:         tex,
-    alphaMap:    buildRoundedAlphaTexture(w, stripH, stripR),
     transparent: true,
     opacity:     0,
     depthWrite:  false,
   });
-  const strip = new THREE.Mesh(buildCurvedPanelGeometry(w, stripH, RADIUS), stripMat);
-  // Local-Y is world-Y on a panel that's lookAt'd horizontally at the
-  // dome centre, so shifting downward in local coords drops the strip
-  // to the bottom of the cover. tiny -Z nudge (toward camera) prevents
-  // any z-fighting if the GPU sorts equal-z objects ambiguously.
-  strip.position.set(0, -h / 2 + stripH / 2, -0.05);
-  strip.renderOrder = 2;
-  panel.add(strip);
-  panel.userData.textStrip   = strip;
-  panel.userData.textTexture = tex;
+  const caption = new THREE.Mesh(buildCurvedPanelGeometry(w, height, RADIUS), captionMat);
+  caption.position.y  = -h / 2 + height / 2;
+  caption.renderOrder = 2;
+  panel.add(caption);
+  panel.userData.caption = caption;
 }
 
 const panelGroup = new THREE.Group();
@@ -1935,9 +1918,16 @@ function placeStoryItem(yawCenter, y, w, h, item) {
   storyGroup.add(mesh);
 }
 
-const hudEl = document.querySelector('.hud');
-const HUD_TERMINAL = 'drag to look around';
-const HUD_STORY    = 'esc to return to terminal';
+const hudEl     = document.querySelector('.hud');          // "drag to look around"
+const returnBtn = document.querySelector('.return-btn');   // story mode's way home
+
+/* Swap the bottom-left corner between the drag hint and the return
+   button. The button only shows while it actually works (mode 'story'). */
+function showReturnButton(show) {
+  hudEl.classList.toggle('is-hidden', show);
+  returnBtn.classList.toggle('is-visible', show);
+  if (!show) returnBtn.blur();
+}
 
 /* Staggered fade timing.
    Each block's fade starts at a random offset in [0, STAGGER_MS),
@@ -1950,6 +1940,7 @@ const HUD_STORY    = 'esc to return to terminal';
 const STAGGER_MS   = 1500;
 const FADE_TAIL_MS = 700;          // 700 ms ≈ 42 frames at 60 Hz, plenty of margin
 const PHASE_MS     = STAGGER_MS + FADE_TAIL_MS;
+const SHRINK_MS    = 700;          // time for the clicked cover to settle back to home size
 
 function staggeredSet(meshes, value) {
   // Set each mesh's targetOpacity to `value` after an independent
@@ -1966,7 +1957,6 @@ function enterStory(panelIdx) {
   if (mode !== 'terminal') return;
   mode = 'transitioning';
   currentStoryIdx = panelIdx;
-  if (hudEl) hudEl.textContent = HUD_STORY;
 
   // The clicked panel is exempt — it stays fully opaque throughout
   // the transition so the user keeps the photo they tapped as a
@@ -1989,24 +1979,26 @@ function enterStory(panelIdx) {
 
     setTimeout(() => {
       mode = 'story';
+      showReturnButton(true);
     }, PHASE_MS);
   }, PHASE_MS);
 }
 
+/* Leaving a story runs in three strictly sequential steps:
+     1. the story's photos/videos fade out around the original cover,
+     2. the original — now alone — shrinks back to its home size + slot,
+     3. the other covers and the sign fade back in. */
 function exitStory() {
   if (mode !== 'story') return;
   mode = 'transitioning';
-  if (hudEl) hudEl.textContent = HUD_TERMINAL;
+  showReturnButton(false);
 
-  const clicked = currentStoryIdx >= 0 ? coverPanels[currentStoryIdx] : null;
+  const clicked   = coverPanels[currentStoryIdx];
   const returning = terminalFadeables.filter(m => m !== clicked);
 
-  // Phase 1: stagger-fade the story content out AND animate the
-  // clicked cover back down to its home dims.
-  storyAnimIdx = -1;
+  // Step 1. storyAnimIdx stays set, which holds the cover at story size.
   staggeredSet(storyGroup.children, 0);
 
-  // Phase 2: dispose story, restore + stagger-fade-in home content.
   setTimeout(() => {
     while (storyGroup.children.length) {
       const m = storyGroup.children.pop();
@@ -2022,16 +2014,25 @@ function exitStory() {
       m.material.alphaMap?.dispose();
       m.material.dispose();
     }
-    for (const m of returning) m.visible = true;
-    staggeredSet(returning, 1);
+
+    // Step 2. Releasing storyAnimIdx lets the tick loop shrink the cover.
+    storyAnimIdx = -1;
 
     setTimeout(() => {
-      mode = 'terminal';
-      currentStoryIdx = -1;
-    }, PHASE_MS);
+      // Step 3.
+      for (const m of returning) m.visible = true;
+      staggeredSet(returning, 1);
+
+      setTimeout(() => {
+        mode = 'terminal';
+        currentStoryIdx = -1;
+        hudEl.classList.remove('is-hidden');
+      }, PHASE_MS);
+    }, SHRINK_MS);
   }, PHASE_MS);
 }
 
+returnBtn.addEventListener('click', exitStory);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && mode === 'story') exitStory();
 });
@@ -2083,34 +2084,33 @@ const CLICK_MS = 400;
 const raycaster  = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
 
-function tryClickAtPointer(e) {
-  if (mode !== 'terminal') return;
+/* The cover under the pointer that can be clicked right now, or null.
+   Home page: any cover. Story page: only the original cover (the rest
+   are hidden, but a raycast would still hit them). */
+function coverAtPointer(e) {
+  const clickable = mode === 'terminal' ? coverPanels
+                  : mode === 'story'    ? [coverPanels[currentStoryIdx]]
+                                        : [];
   const rect = renderer.domElement.getBoundingClientRect();
   pointerNDC.x =  ((e.clientX - rect.left) / rect.width)  * 2 - 1;
   pointerNDC.y = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointerNDC, camera);
-  const hits = raycaster.intersectObjects(coverPanels, false);
-  if (!hits.length) return;
-  const idx = coverPanels.indexOf(hits[0].object);
-  if (idx >= 0) enterStory(idx);
+  return raycaster.intersectObjects(clickable, false)[0]?.object ?? null;
+}
+
+function tryClickAtPointer(e) {
+  const cover = coverAtPointer(e);
+  if (!cover) return;
+  if (mode === 'story') exitStory();
+  else                  enterStory(coverPanels.indexOf(cover));
 }
 
 // ---- Hover state for cover panels ----
-// `hoveredCover` is updated on every pointermove (when not dragging
-// and still in terminal mode). The tick loop animates the hovered
-// panel's scale up as the hover cue.
+// `hoveredCover` is updated on every pointermove (when not dragging).
+// The tick loop animates the hovered panel's scale up as the hover cue.
 let hoveredCover = null;
 window.addEventListener('pointermove', (e) => {
-  if (mode !== 'terminal' || state.dragging) {
-    hoveredCover = null;
-    return;
-  }
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointerNDC.x =  ((e.clientX - rect.left) / rect.width)  * 2 - 1;
-  pointerNDC.y = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
-  raycaster.setFromCamera(pointerNDC, camera);
-  const hits = raycaster.intersectObjects(coverPanels, false);
-  hoveredCover = hits.length ? hits[0].object : null;
+  hoveredCover = state.dragging ? null : coverAtPointer(e);
   document.body.style.cursor = hoveredCover ? 'pointer' : '';
 });
 
@@ -2193,18 +2193,31 @@ const clock = new THREE.Clock();
 
 // Lerp factor per frame for opacity fades. 0.15 ≈ 70% of the way to
 // the target in ~7 frames at 60 Hz, matching the FADE_MS setTimeout.
-const FADE_LERP = 0.15;
+const FADE_LERP  = 0.15;
+const HOVER_LERP = 0.18;           // cover scale/position + caption fade
 
-function stepFade(mesh) {
+// The lerp factors here are tuned per frame at 60 Hz. This converts one
+// to the actual frame duration, so fades and scaling take the same time
+// at any frame rate — the enter/exit sequences are timed with
+// setTimeout and rely on each step being finished when the next begins.
+function lerpFor(perFrame, dt) {
+  return 1 - Math.pow(1 - perFrame, dt * 60);
+}
+
+function stepFade(mesh, k) {
   const mat = mesh.material;
   if (!mat || !('opacity' in mat)) return;
   const tgt = mesh.userData.targetOpacity ?? 1;
   if (mat.opacity === tgt) return;
-  mat.opacity += (tgt - mat.opacity) * FADE_LERP;
+  mat.opacity += (tgt - mat.opacity) * k;
   if (Math.abs(mat.opacity - tgt) < 0.005) mat.opacity = tgt;
 }
 
 function tick() {
+  const dt     = clock.getDelta();
+  const fadeK  = lerpFor(FADE_LERP, dt);
+  const hoverK = lerpFor(HOVER_LERP, dt);
+
   // smooth follow toward target rotation
   state.yaw   += (state.targetYaw   - state.yaw)   * 0.09;
   state.pitch += (state.targetPitch - state.pitch) * 0.09;
@@ -2212,8 +2225,8 @@ function tick() {
   camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
 
   // drive fade animations
-  for (const m of terminalFadeables) stepFade(m);
-  for (const m of storyGroup.children) stepFade(m);
+  for (const m of terminalFadeables) stepFade(m, fadeK);
+  for (const m of storyGroup.children) stepFade(m, fadeK);
 
   // Hover + story-enter animation. Per panel:
   //   - Story mode (storyAnimIdx === i):   lerp scale → STORY_TO_HOME_SCALE
@@ -2221,80 +2234,46 @@ function tick() {
   //                                        so the clicked cover grows up
   //                                        to the size + slot the story
   //                                        templates were authored for.
+  //                                        Hovering it there nudges it up
+  //                                        slightly: click to go home.
   //   - Hovered home cover:                lerp scale → HOVER_SCALE — the
   //                                        scale-up alone is the hover cue.
   //   - Idle:                              scale → 1, position → homePos.
   const HOVER_SCALE = 1.04;
-  const HOVER_LERP  = 0.18;
-  // Marquee fade + scroll. Overlay tint mutes the photo so the
-  // light type is legible even over bright skies / pale walls;
-  // 0.65 keeps the image readable but pulls midtones down enough
-  // that #e8e4dc text stays high-contrast. Strip opacity climbs to
-  // 1 so the type pops. CAPTION_SCROLL_SPEED is in canvas-u per
-  // second; 0.10 puts each character roughly under the user's eye
-  // for the ~250 ms it takes to read it.
+  const STORY_HOVER_SCALE = 1.02;     // smaller: story media sits right beside it
+  // Caption fade. The overlay tint mutes the photo so the light type
+  // is legible even over bright skies / pale walls; 0.65 keeps the
+  // image readable but pulls midtones down enough that #e8e4dc text
+  // stays high-contrast.
   const HOVER_OVERLAY_OPACITY = 0.65;
-  const HOVER_TEXT_OPACITY    = 1.0;
-  const CAPTION_SCROLL_SPEED  = 0.10;
-  const dt = Math.min(clock.getDelta(), 0.1);   // clamp to avoid huge jumps on tab-resume
   for (let i = 0; i < coverPanels.length; i++) {
     const panel = coverPanels[i];
-    const isHovered  = (panel === hoveredCover) && mode === 'terminal';
+    const isHovered  = (panel === hoveredCover) && mode !== 'transitioning';
     const isStorying = (i === storyAnimIdx);
 
-    const targetScale = isStorying ? STORY_TO_HOME_SCALE
-                       : isHovered ? HOVER_SCALE
-                                   : 1.0;
-    panel.scale.x += (targetScale - panel.scale.x) * HOVER_LERP;
+    const targetScale = isStorying
+      ? STORY_TO_HOME_SCALE * (isHovered ? STORY_HOVER_SCALE : 1)
+      : (isHovered ? HOVER_SCALE : 1);
+    panel.scale.x += (targetScale - panel.scale.x) * hoverK;
     panel.scale.y = panel.scale.x;
     panel.scale.z = panel.scale.x;
 
     // Slide the panel toward its target position (home vs. story).
     const targetPos = isStorying ? panel.userData.storyPosition
                                  : panel.userData.homePosition;
-    panel.position.lerp(targetPos, HOVER_LERP);
+    panel.position.lerp(targetPos, hoverK);
     // Re-aim at the dome's centre at the panel's current height so it
     // stays tangent to the cylinder during the lerp.
     panel.lookAt(0, panel.position.y, 0);
 
-    // ---- Hover caption (dark overlay + scrolling marquee) ----
-    // Caption only when actively hovered in terminal mode AND not
-    // mid-story-transition (otherwise the marquee would briefly
-    // appear during the cover's grow-into-story animation).
-    const showCaption = isHovered && !isStorying;
-    const overlay = panel.userData.darkOverlay;
-    const strip   = panel.userData.textStrip;
-    const tex     = panel.userData.textTexture;
-    if (overlay) {
-      const tgtOp = showCaption ? HOVER_OVERLAY_OPACITY : 0;
-      overlay.material.opacity += (tgtOp - overlay.material.opacity) * HOVER_LERP;
-    }
-    if (strip && tex) {
-      // Rising edge of hover: rewind the marquee so the first word
-      // is just about to enter from the right edge. Otherwise the
-      // user starts mid-sentence (or mid-gap) and has to wait a
-      // full loop to catch the beginning.
-      //
-      // Why `1 - repeat.x`: the strip samples
-      //   canvas_u = strip_u * repeat.x + offset.x
-      // so at this offset the strip's RIGHT edge (strip_u=1) lands
-      // exactly at canvas_u=1 — the wrap point, i.e. the very first
-      // pixel of the text. Advancing offset from here scrolls the
-      // text leftward into the strip from the right.
-      const wasShowingCaption = panel.userData.wasShowingCaption || false;
-      if (showCaption && !wasShowingCaption) {
-        tex.offset.x = 1 - tex.repeat.x;
-      }
-      panel.userData.wasShowingCaption = showCaption;
-
-      const tgtOp = showCaption ? HOVER_TEXT_OPACITY : 0;
-      strip.material.opacity += (tgtOp - strip.material.opacity) * HOVER_LERP;
-      // Advance the scroll whenever the strip is at all visible.
-      // Advancing while it's still fading out keeps the in-progress
-      // motion smooth (no freeze frame mid-fade).
-      if (strip.material.opacity > 0.01) {
-        tex.offset.x = (tex.offset.x + CAPTION_SCROLL_SPEED * dt) % 1.0;
-      }
+    // ---- Hover caption (dark overlay + text), home page only ----
+    const { darkOverlay, caption } = panel.userData;
+    if (caption) {
+      const show = isHovered && !isStorying;
+      darkOverlay.material.opacity +=
+        ((show ? HOVER_OVERLAY_OPACITY : 0) - darkOverlay.material.opacity) * hoverK;
+      caption.material.opacity +=
+        ((show ? 1 : 0) - caption.material.opacity) * hoverK;
     }
   }
 
@@ -2306,7 +2285,7 @@ function tick() {
   // pattern visibly slides toward one corner. Wrapping at 10 s keeps
   // the input bounded forever; the user can't see the wrap because
   // each frame's noise already looks random vs the previous frame.
-  filmPass.uniforms.time.value = clock.getElapsedTime() % 10.0;
+  filmPass.uniforms.time.value = clock.elapsedTime % 10.0;
 
   composer.render();
   requestAnimationFrame(tick);
